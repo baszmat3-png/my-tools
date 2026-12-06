@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PDF Converter - محول الملفات</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap');
+        
+        /* احتواء كامل للشاشة، بدون أي تمرير نهائياً */
+        html, body {
+            margin: 0; padding: 0;
+            width: 100vw; height: 100dvh; 
+            overflow: hidden; 
+            font-family: 'Tajawal', sans-serif;
+            background-color: #030514;
+            background-image: radial-gradient(circle at 50% 0%, #151a4a 0%, #030514 60%);
+            color: white;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        .drag-active { border: 2px dashed #fff !important; transform: scale(1.02); opacity: 0.9; }
+
+        /* =========================================
+           الـ 3D الخرافي (تكبير وتعزيز التفاصيل)
+           ========================================= */
+        
+        /* المنصات المضيئة (القواعد) */
+        .platform {
+            width: clamp(90px, 22vw, 140px);
+            height: clamp(25px, 6vw, 40px);
+            border-radius: 50%;
+            position: absolute;
+            bottom: -20px;
+            z-index: 0;
+            border-bottom: 4px solid rgba(0,0,0,0.5); /* سُمك المنصة */
+        }
+        .platform-red { 
+            background: radial-gradient(circle, #ff5b5b 10%, #aa0000 80%); 
+            box-shadow: 0 15px 30px rgba(255, 0, 0, 0.6), inset 0 -6px 12px rgba(0,0,0,0.6), inset 0 6px 12px rgba(255,255,255,0.4); 
+        }
+        .platform-blue { 
+            background: radial-gradient(circle, #00f2fe 10%, #002277 80%); 
+            box-shadow: 0 15px 30px rgba(0, 100, 255, 0.6), inset 0 -6px 12px rgba(0,0,0,0.6), inset 0 6px 12px rgba(255,255,255,0.4); 
+        }
+
+        /* مجسم PDF */
+        .pdf-3d-wrapper { position: relative; z-index: 10; transform: rotate(-8deg) translateY(-15px); perspective: 600px; }
+        .pdf-document {
+            width: clamp(75px, 18vw, 110px); 
+            height: clamp(100px, 24vw, 140px);
+            background: linear-gradient(135deg, #ffffff 0%, #d4d4d4 100%); 
+            border-radius: 12px;
+            /* إضافة سُمك للورقة (3D Edge) باستخدام الـ Border والظلال */
+            border-right: 3px solid #999;
+            border-bottom: 3px solid #777;
+            box-shadow: -12px 15px 25px rgba(0,0,0,0.6), inset -5px -5px 15px rgba(0,0,0,0.1), inset 4px 4px 8px rgba(255,255,255,0.9);
+            position: relative; display: flex; align-items: center; justify-content: center;
+        }
+        /* طية الورقة (Fold) */
+        .pdf-document::before {
+            content: ''; position: absolute; top: 0; right: 0;
+            width: clamp(22px, 5.5vw, 32px); height: clamp(22px, 5.5vw, 32px);
+            background: linear-gradient(225deg, #030514 50%, #b0b0b0 50%); 
+            border-bottom-left-radius: 12px;
+            box-shadow: -3px 3px 6px rgba(0,0,0,0.3);
+        }
+        /* شارة الـ PDF الحمراء البارزة */
+        .pdf-badge {
+            position: absolute; top: 15px; left: -15px;
+            background: linear-gradient(to bottom, #ff3b3b, #a00000); color: white;
+            font-size: clamp(11px, 2.5vw, 15px); font-weight: 800; padding: 4px 10px; border-radius: 6px;
+            border-bottom: 2px solid #5a0000; border-right: 2px solid #5a0000; /* 3D Edge */
+            box-shadow: -4px 6px 12px rgba(0,0,0,0.5), inset 1px 2px 4px rgba(255,255,255,0.6); 
+            transform: translateZ(25px);
+        }
+
+        /* مجسم الصورة (الإطارات) */
+        .img-3d-wrapper { position: relative; z-index: 10; transform: rotate(8deg) translateY(-15px); perspective: 600px; }
+        .img-frame-back, .img-frame-front {
+            width: clamp(80px, 19vw, 115px); height: clamp(80px, 19vw, 115px); border-radius: 16px;
+        }
+        /* الإطار الخلفي */
+        .img-frame-back {
+            position: absolute; background: linear-gradient(135deg, #60a5fa, #2563eb);
+            transform: translate(12px, -12px) translateZ(-20px); 
+            box-shadow: -6px 12px 20px rgba(0,0,0,0.5); 
+            border: 3px solid #93c5fd; border-bottom: 5px solid #1d4ed8; border-left: 5px solid #1d4ed8;
+        }
+        /* الإطار الأمامي البارز */
+        .img-frame-front {
+            background: linear-gradient(135deg, #3b82f6, #1e3a8a); 
+            box-shadow: -10px 15px 25px rgba(0,0,0,0.6), inset 3px 3px 10px rgba(255,255,255,0.5);
+            border: 3px solid #bfdbfe; border-bottom: 5px solid #172554; border-left: 5px solid #172554;
+            position: relative; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+        }
+        /* تفاصيل الصورة (شمس وجبال 3D) */
+        .img-sun { 
+            width: clamp(18px, 4vw, 24px); height: clamp(18px, 4vw, 24px); 
+            background: radial-gradient(circle at 30% 30%, #fef08a, #d97706); 
+            border-radius: 50%; position: absolute; top: 12px; right: 12px; 
+            box-shadow: 0 0 15px #fbbf24, inset -2px -2px 5px rgba(0,0,0,0.2); 
+        }
+        .img-mountain-1 { 
+            width: clamp(55px, 12vw, 75px); height: clamp(55px, 12vw, 75px); 
+            background: linear-gradient(135deg, #34d399, #064e3b); 
+            transform: rotate(45deg) translate(20px, 40px); border-radius: 8px; position: absolute; 
+            box-shadow: inset 3px 3px 8px rgba(255,255,255,0.4); 
+        }
+        .img-mountain-2 { 
+            width: clamp(45px, 10vw, 60px); height: clamp(45px, 10vw, 60px); 
+            background: linear-gradient(135deg, #10b981, #022c22); 
+            transform: rotate(45deg) translate(-10px, 30px); border-radius: 8px; position: absolute; z-index: 2; 
+            box-shadow: inset 3px 3px 8px rgba(255,255,255,0.4), -6px 0 12px rgba(0,0,0,0.5); 
+        }
+
+        /* الأسهم الوسطية (توهج بارز) */
+        .arrows-3d {
+            font-size: clamp(40px, 9vw, 65px);
+            color: #60a5fa;
+            text-shadow: 0 0 20px rgba(59,130,246,0.8), -2px 3px 0px #1e3a8a, -4px 6px 5px rgba(0,0,0,0.5);
+            z-index: 20;
+            padding-bottom: clamp(15px, 3vw, 25px);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="w-full max-w-5xl mx-auto px-4 sm:px-6 h-full flex flex-col items-center justify-between py-[3vh]">
+        
+        <div class="text-center w-full">
+            <h1 class="text-[clamp(28px,6vw,45px)] font-bold mb-1 tracking-wide">
+                <span class="text-red-500 drop-shadow-[0_0_15px_rgba(239,68,68,0.7)]">PDF</span> Converter
+            </h1>
+            <p class="text-gray-300 text-[clamp(11px,2.5vw,14px)]">حوّل ملفاتك بسهولة وبسرعة</p>
+        </div>
+
+        <div class="flex justify-center items-end gap-[clamp(20px,5vw,50px)] relative w-full h-[clamp(140px,25vh,220px)] my-[1vh]">
+            <div class="relative flex justify-center items-center">
+                <div class="platform platform-blue"></div>
+                <div class="img-3d-wrapper">
+                    <div class="img-frame-back"></div>
+                    <div class="img-frame-front"><div class="img-sun"></div><div class="img-mountain-1"></div><div class="img-mountain-2"></div></div>
+                </div>
+            </div>
+            
+            <div class="arrows-3d">
+                <i class="fa-solid fa-rotate"></i>
+            </div>
+
+            <div class="relative flex justify-center items-center">
+                <div class="platform platform-red"></div>
+                <div class="pdf-3d-wrapper">
+                    <div class="pdf-document">
+                        <i class="fa-solid fa-file-signature text-[clamp(35px,8vw,50px)] text-red-500/80 drop-shadow-md"></i>
+                        <div class="pdf-badge">PDF</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col md:flex-row gap-[clamp(12px,2vh,24px)] w-full max-w-4xl">
+            
+            <div class="flex-1 grid grid-cols-2 gap-[clamp(10px,1.5vh,16px)] w-full">
+                <div id="drop-zone-img" class="bg-gradient-to-br from-[#4facfe] to-[#00f2fe] rounded-2xl p-[clamp(10px,1.5vh,16px)] text-center cursor-pointer transition-all duration-300 flex flex-col items-center justify-center min-h-[clamp(100px,14vh,130px)] group shadow-[0_8px_15px_rgba(0,242,254,0.2)]">
+                    <input type="file" id="imageInput" accept="image/png, image/jpeg, image/webp" multiple class="hidden">
+                    <div class="w-[clamp(36px,6vh,48px)] h-[clamp(36px,6vh,48px)] bg-white/20 rounded-full flex items-center justify-center mb-1.5 group-hover:scale-110 transition-transform shadow-inner">
+                        <i class="fa-regular fa-image text-[clamp(18px,3vh,24px)] text-white"></i>
+                    </div>
+                    <h3 class="font-bold text-[clamp(13px,2vh,16px)] text-white">رفع الصور</h3>
+                    <div class="flex gap-1.5 justify-center mt-1.5">
+                        <span class="text-[9px] md:text-[10px] bg-blue-900/30 px-2.5 py-0.5 rounded-full backdrop-blur-sm shadow" id="img-status-1">JPG</span>
+                        <span class="text-[9px] md:text-[10px] bg-blue-900/30 px-2.5 py-0.5 rounded-full backdrop-blur-sm shadow" id="img-status-2">PNG</span>
+                    </div>
+                </div>
+
+                <div id="drop-zone-pdf" class="bg-gradient-to-br from-[#eb3349] to-[#f45c43] rounded-2xl p-[clamp(10px,1.5vh,16px)] text-center cursor-pointer transition-all duration-300 flex flex-col items-center justify-center min-h-[clamp(100px,14vh,130px)] group shadow-[0_8px_15px_rgba(235,51,73,0.2)]">
+                    <input type="file" id="pdfInput" accept="application/pdf" class="hidden">
+                    <div class="w-[clamp(36px,6vh,48px)] h-[clamp(36px,6vh,48px)] bg-white/20 rounded-full flex items-center justify-center mb-1.5 group-hover:scale-110 transition-transform shadow-inner">
+                        <i class="fa-solid fa-file-pdf text-[clamp(18px,3vh,24px)] text-white"></i>
+                    </div>
+                    <h3 class="font-bold text-[clamp(13px,2vh,16px)] text-white">رفع ملف PDF</h3>
+                    <span class="text-[9px] md:text-[10px] bg-red-900/40 px-3 py-0.5 rounded-full backdrop-blur-sm shadow mt-1.5" id="pdf-status">PDF</span>
+                </div>
+            </div>
+
+            <div class="flex-1 flex flex-col justify-center gap-[clamp(10px,1.5vh,16px)] w-full">
+                
+                <button id="mainConvertBtn" disabled onclick="executeConversion()" class="w-full bg-gradient-to-r from-[#11998e] to-[#38ef7d] rounded-2xl p-[clamp(12px,2vh,20px)] flex items-center justify-between shadow-[0_8px_20px_rgba(25,160,110,0.4)] hover:scale-[1.02] transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100">
+                    <div class="w-[clamp(36px,6vh,48px)] h-[clamp(36px,6vh,48px)] bg-white/20 rounded-full flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-rocket text-[clamp(16px,2.5vh,20px)] text-white"></i>
+                    </div>
+                    <div class="text-right flex-1 pr-3">
+                        <h2 class="text-[clamp(15px,2.5vh,20px)] font-bold text-white" id="btn-main-title">ابدأ التحويل</h2>
+                        <p class="text-[clamp(10px,1.5vh,12px)] text-white/90 mt-0.5" id="btn-sub-title">اختر ملفات للبدء</p>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[clamp(14px,2vh,18px)] shrink-0"></i> 
+                </button>
+
+                <div id="options-container" class="w-full">
+                    
+                    <div class="flex flex-col gap-[clamp(4px,0.8vh,8px)] transition-all opacity-30 pointer-events-none" id="orientation-options">
+                        <div class="text-[clamp(10px,1.8vh,13px)] font-bold text-gray-300 px-1"><i class="fa-solid fa-rotate-right ml-1"></i> اتجاه الصفحة:</div>
+                        <div class="grid grid-cols-2 gap-[clamp(8px,1.2vh,12px)]">
+                            <div onclick="setOrientation('p')" id="opt-portrait" class="bg-blue-900/60 rounded-xl p-[clamp(8px,1.5vh,12px)] flex items-center gap-2 border border-blue-400 cursor-pointer shadow-sm backdrop-blur-md">
+                                <i class="fa-solid fa-file-lines text-[clamp(16px,2.5vh,20px)] text-blue-300"></i>
+                                <div class="flex-1"><h4 class="font-bold text-[clamp(11px,1.8vh,14px)] text-white">عمودي</h4></div>
+                                <div class="w-[clamp(12px,2vh,16px)] h-[clamp(12px,2vh,16px)] rounded-full border-2 border-white bg-white shadow-[0_0_0_2px_#1e3a8a_inset]"></div>
+                            </div>
+                            <div onclick="setOrientation('l')" id="opt-landscape" class="bg-white/5 rounded-xl p-[clamp(8px,1.5vh,12px)] flex items-center gap-2 border border-transparent hover:border-gray-500 cursor-pointer shadow-sm backdrop-blur-md">
+                                <i class="fa-solid fa-file-pdf text-[clamp(16px,2.5vh,20px)] text-gray-400 transform -rotate-90"></i>
+                                <div class="flex-1"><h4 class="font-bold text-[clamp(11px,1.8vh,14px)] text-gray-300">أفقي</h4></div>
+                                <div class="w-[clamp(12px,2vh,16px)] h-[clamp(12px,2vh,16px)] rounded-full border-2 border-gray-500"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-[clamp(4px,0.8vh,8px)] hidden transition-all" id="save-options">
+                        <div class="text-[clamp(10px,1.8vh,13px)] font-bold text-gray-300 px-1"><i class="fa-solid fa-download ml-1"></i> طريقة الحفظ:</div>
+                        <div class="grid grid-cols-2 gap-[clamp(8px,1.2vh,12px)]">
+                            <div onclick="setSaveType('zip')" id="opt-zip" class="bg-blue-900/60 rounded-xl p-[clamp(8px,1.5vh,12px)] flex items-center gap-2 border border-blue-400 cursor-pointer shadow-sm backdrop-blur-md">
+                                <i class="fa-solid fa-file-zipper text-[clamp(16px,2.5vh,20px)] text-blue-300"></i>
+                                <div class="flex-1"><h4 class="font-bold text-[clamp(10px,1.6vh,13px)] text-white">ملف (ZIP)</h4></div>
+                                <div class="w-[clamp(12px,2vh,16px)] h-[clamp(12px,2vh,16px)] shrink-0 rounded-full border-2 border-white bg-white shadow-[0_0_0_2px_#1e3a8a_inset]"></div>
+                            </div>
+                            <div onclick="setSaveType('images')" id="opt-images" class="bg-white/5 rounded-xl p-[clamp(8px,1.5vh,12px)] flex items-center gap-2 border border-transparent hover:border-gray-500 cursor-pointer shadow-sm backdrop-blur-md">
+                                <i class="fa-regular fa-images text-[clamp(16px,2.5vh,20px)] text-gray-400"></i>
+                                <div class="flex-1"><h4 class="font-bold text-[clamp(10px,1.6vh,13px)] text-gray-300">صور منفصلة</h4></div>
+                                <div class="w-[clamp(12px,2vh,16px)] h-[clamp(12px,2vh,16px)] shrink-0 rounded-full border-2 border-gray-500"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <div class="w-full text-center mt-[1vh]">
+            <a href="https://www.facebook.com/share/1D1n8HxZnX/" target="_blank" class="inline-flex items-center justify-center gap-1.5 text-[clamp(11px,2vh,14px)] text-gray-400 hover:text-blue-400 transition-colors">
+                برمجة الاستاذ عباس محمد الزماط
+                <i class="fa-brands fa-facebook text-[clamp(14px,2.5vh,18px)]"></i>
+            </a>
+        </div>
+
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        let currentMode = null; 
+        let uploadedImages = [];
+        let uploadedPdfFile = null;
+        let pdfOrientation = 'p'; 
+        let saveMethod = 'zip'; 
+
+        const dropZonePdf = document.getElementById('drop-zone-pdf');
+        const pdfInput = document.getElementById('pdfInput');
+        const pdfStatus = document.getElementById('pdf-status');
+
+        const dropZoneImg = document.getElementById('drop-zone-img');
+        const imageInput = document.getElementById('imageInput');
+        const imgStatus1 = document.getElementById('img-status-1');
+        const imgStatus2 = document.getElementById('img-status-2');
+
+        const mainBtn = document.getElementById('mainConvertBtn');
+        const btnMainTitle = document.getElementById('btn-main-title');
+        const btnSubTitle = document.getElementById('btn-sub-title');
+
+        const orientationOptions = document.getElementById('orientation-options');
+        const saveOptions = document.getElementById('save-options');
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZonePdf.addEventListener(eventName, preventDefaults, false);
+            dropZoneImg.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) { e.preventDefault(); e.stopPropagation(); }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZonePdf.addEventListener(eventName, () => dropZonePdf.classList.add('drag-active'), false);
+            dropZoneImg.addEventListener(eventName, () => dropZoneImg.classList.add('drag-active'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZonePdf.addEventListener(eventName, () => dropZonePdf.classList.remove('drag-active'), false);
+            dropZoneImg.addEventListener(eventName, () => dropZoneImg.classList.remove('drag-active'), false);
+        });
+
+        dropZonePdf.addEventListener('drop', (e) => handlePdfFiles(e.dataTransfer.files));
+        dropZoneImg.addEventListener('drop', (e) => handleImageFiles(e.dataTransfer.files));
+        dropZonePdf.addEventListener('click', () => pdfInput.click());
+        dropZoneImg.addEventListener('click', () => imageInput.click());
+        pdfInput.addEventListener('change', (e) => handlePdfFiles(e.target.files));
+        imageInput.addEventListener('change', (e) => handleImageFiles(e.target.files));
+
+        function handlePdfFiles(files) {
+            if (files.length === 0 || files[0].type !== "application/pdf") {
+                alert("الرجاء اختيار ملف PDF صالح."); return;
+            }
+            uploadedPdfFile = files[0];
+            currentMode = 'pdf2img';
+            uploadedImages = []; 
+            pdfStatus.innerText = "تم الاختيار";
+            pdfStatus.classList.replace("bg-red-900/40", "bg-green-500");
+            imgStatus1.innerText = "JPG"; imgStatus2.innerText = "PNG";
+            imgStatus1.classList.replace("bg-green-500", "bg-blue-900/30");
+            
+            enableConvertBtn("استخراج الصور", "تحويل صفحات PDF إلى صور");
+            
+            orientationOptions.classList.add('hidden');
+            orientationOptions.classList.add('opacity-30', 'pointer-events-none');
+            saveOptions.classList.remove('hidden');
+        }
+
+        function handleImageFiles(files) {
+            const validFiles = Array.from(files).filter(file => file.type.startsWith('image/'));
+            if (validFiles.length === 0) {
+                alert("الرجاء اختيار صور صالحة."); return;
+            }
+            
+            currentMode = 'img2pdf';
+            uploadedPdfFile = null; 
+            uploadedImages = []; 
+            btnSubTitle.innerText = "جاري قراءة الصور...";
+            
+            let loadedCount = 0;
+            validFiles.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    uploadedImages.push(event.target.result);
+                    loadedCount++;
+                    if (loadedCount === validFiles.length) {
+                        imgStatus1.innerText = `تم اختيار ${loadedCount} صورة`;
+                        imgStatus1.classList.replace("bg-blue-900/30", "bg-green-500");
+                        imgStatus2.innerText = "";
+                        
+                        pdfStatus.innerText = "PDF";
+                        pdfStatus.classList.replace("bg-green-500", "bg-red-900/40");
+                        
+                        enableConvertBtn("إنشاء ملف PDF", "دمج الصور في ملف واحد");
+                        
+                        saveOptions.classList.add('hidden');
+                        orientationOptions.classList.remove('hidden', 'opacity-30', 'pointer-events-none');
+                    }
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function enableConvertBtn(mainTxt, subTxt) {
+            mainBtn.disabled = false;
+            btnMainTitle.innerText = mainTxt;
+            btnSubTitle.innerText = subTxt;
+            mainBtn.classList.add('animate-pulse');
+            setTimeout(() => mainBtn.classList.remove('animate-pulse'), 1500);
+        }
+
+        function setOrientation(type) {
+            pdfOrientation = type;
+            toggleOptions('opt-portrait', 'opt-landscape', type === 'p');
+        }
+
+        function setSaveType(type) {
+            saveMethod = type;
+            toggleOptions('opt-zip', 'opt-images', type === 'zip');
+        }
+
+        function toggleOptions(idActive, idInactive, isFirstActive) {
+            const el1 = document.getElementById(isFirstActive ? idActive : idInactive);
+            const el2 = document.getElementById(isFirstActive ? idInactive : idActive);
+            
+            const activeClass = "bg-blue-900/60 border-blue-400".split(" ");
+            const inactiveClass = "bg-white/5 border-transparent".split(" ");
+            
+            el1.classList.remove(...inactiveClass);
+            el1.classList.add(...activeClass);
+            el1.querySelector('div.border-2').classList.replace("border-gray-500", "border-white");
+            el1.querySelector('div.border-2').classList.add("bg-white", "shadow-[0_0_0_2px_#1e3a8a_inset]");
+            el1.querySelector('h4').classList.replace("text-gray-300", "text-white");
+            
+            el2.classList.remove(...activeClass);
+            el2.classList.add(...inactiveClass);
+            el2.querySelector('div.border-2').classList.replace("border-white", "border-gray-500");
+            el2.querySelector('div.border-2').classList.remove("bg-white", "shadow-[0_0_0_2px_#1e3a8a_inset]");
+            el2.querySelector('h4').classList.replace("text-white", "text-gray-300");
+        }
+
+        async function executeConversion() {
+            if (currentMode === 'img2pdf') {
+                await generatePDF();
+            } else if (currentMode === 'pdf2img') {
+                await extractImages();
+            }
+        }
+
+        function getImageDimensions(src) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.src = src;
+                img.onload = () => resolve(img);
+            });
+        }
+
+        async function generatePDF() {
+            btnMainTitle.innerText = 'جاري التحويل...';
+            btnSubTitle.innerText = 'يرجى الانتظار قليلاً';
+            mainBtn.disabled = true;
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF(pdfOrientation, 'mm', 'a4'); 
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const pageHeight = doc.internal.pageSize.getHeight();
+
+            for (let i = 0; i < uploadedImages.length; i++) {
+                if (i > 0) doc.addPage(pdfOrientation, 'a4');
+                const img = await getImageDimensions(uploadedImages[i]);
+                const imgRatio = img.width / img.height;
+                const pageRatio = pageWidth / pageHeight;
+                let printWidth, printHeight;
+                if (imgRatio > pageRatio) {
+                    printWidth = pageWidth; printHeight = pageWidth / imgRatio;
+                } else {
+                    printHeight = pageHeight; printWidth = pageHeight * imgRatio;
+                }
+                const x = (pageWidth - printWidth) / 2;
+                const y = (pageHeight - printHeight) / 2;
+                doc.addImage(uploadedImages[i], 'JPEG', x, y, printWidth, printHeight);
+            }
+            doc.save('Converted_Document.pdf');
+            btnMainTitle.innerText = 'تم بنجاح!';
+            btnSubTitle.innerText = 'تم تحميل ملف الـ PDF';
+            setTimeout(() => { mainBtn.disabled = false; btnMainTitle.innerText = 'إنشاء ملف PDF'; btnSubTitle.innerText = 'دمج الصور في ملف واحد'; }, 3000);
+        }
+
+        async function extractImages() {
+            btnMainTitle.innerText = 'جاري المعالجة...';
+            btnSubTitle.innerText = 'يتم الآن استخراج الصفحات';
+            mainBtn.disabled = true;
+
+            try {
+                const arrayBuffer = await uploadedPdfFile.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                const zip = saveMethod === 'zip' ? new JSZip() : null;
+
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    btnSubTitle.innerText = `استخراج صفحة ${i} من ${pdf.numPages}...`;
+                    const page = await pdf.getPage(i);
+                    const viewport = page.getViewport({ scale: 2.0 }); 
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
+                    await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+                    const imgDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+                    
+                    if (saveMethod === 'zip') {
+                        zip.file(`page_${i}.jpg`, imgDataUrl.split(',')[1], {base64: true});
+                    } else {
+                        const a = document.createElement('a');
+                        a.href = imgDataUrl; a.download = `page_${i}.jpg`;
+                        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                        await new Promise(r => setTimeout(r, 200)); 
+                    }
+                }
+                if (saveMethod === 'zip') {
+                    btnSubTitle.innerText = 'جاري ضغط الملفات...';
+                    const content = await zip.generateAsync({ type: 'blob' });
+                    const url = URL.createObjectURL(content);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = 'Extracted_Images.zip'; a.click(); URL.revokeObjectURL(url);
+                }
+                btnMainTitle.innerText = 'تم التحميل بنجاح!';
+                btnSubTitle.innerText = saveMethod === 'zip' ? 'تم تنزيل ملف الـ Zip' : 'تم تنزيل الصور';
+            } catch (error) {
+                console.error(error);
+                btnMainTitle.innerText = 'حدث خطأ!';
+                btnSubTitle.innerText = 'تعذرت قراءة الملف';
+            }
+            setTimeout(() => { mainBtn.disabled = false; btnMainTitle.innerText = 'استخراج الصور'; btnSubTitle.innerText = 'تحويل صفحات PDF إلى صور'; }, 3000);
+        }
+    </script>
+</body>
+</html>

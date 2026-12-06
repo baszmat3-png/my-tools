@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>منظومة صور المعاملات</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root {
+            --light-bg: #eef0f5;
+            --dark-bg: #1c1d2c;
+            --text-light: #2d3436;
+            --text-dark: #dfe6e9;
+        }
+
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; touch-action: none; }
+        
+        html, body { overflow: hidden; margin: 0; padding: 0; width: 100%; height: 100vh; background: #d5d7e0; display: flex; justify-content: center; align-items: center; }
+
+        .app-container { width: 100%; max-width: 500px; height: 100vh; max-height: 850px; background: var(--light-bg); border-radius: 0; box-shadow: 15px 15px 40px #b5b7c0; display: flex; flex-direction: column; position: relative; }
+
+        @media (min-width: 500px) { .app-container { height: 95vh; border-radius: 40px; } }
+
+        .light-section { padding: 20px; background: var(--light-bg); border-bottom-left-radius: 50px; border-bottom-right-radius: 50px; z-index: 2; flex: 0 0 auto; }
+        
+        .dark-section { padding: 30px 20px 20px 20px; background: var(--dark-bg); margin-top: -30px; flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+
+        .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+        
+        .control-element { padding: 10px 5px; border-radius: 12px; border: none; background: var(--light-bg); box-shadow: 4px 4px 8px #d1d3d8, -4px -4px 8px #ffffff; outline: none; font-size: 13px; color: var(--text-light); text-align: center; font-weight: bold; cursor: pointer; width: 100%; transition: 0.2s; }
+        
+        .control-element:active { box-shadow: inset 2px 2px 5px #d1d3d8, inset -2px -2px 5px #ffffff; }
+
+        input[type="number"].control-element { box-shadow: inset 3px 3px 6px #d1d3d8; }
+        
+        input[type="file"] { display: none; }
+        
+        #preview-canvas { max-width: 100%; max-height: 40vh; object-fit: contain; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); background: white; display: none; }
+        
+        .programmer-info { font-size: 9px; color: #a0a4b8; text-align: center; margin-top: 10px; }
+
+        .btn-print { background: #4a69bd; color: white; box-shadow: 4px 4px 8px #d1d3d8; grid-column: span 2; font-size: 14px; padding: 12px;}
+        .btn-add { background: #00b894; color: white; box-shadow: 4px 4px 8px #d1d3d8; }
+        .btn-clear { background: #ff7675; color: white; box-shadow: 4px 4px 8px #d1d3d8; }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <div class="light-section">
+            <div class="controls-grid">
+                <select id="paperSize" class="control-element" onchange="renderPaper()">
+                    <option value="10x15">10×15 سم</option>
+                    <option value="A4" selected>A4</option>
+                    <option value="A5">A5</option>
+                    <option value="A6">A6</option>
+                </select>
+
+                <select id="photoCount" class="control-element" onchange="renderPaper()">
+                    <option value="6" selected>6 صور لكل شخص</option>
+                    <option value="8">8 صور لكل شخص</option>
+                    <option value="10">10 صور لكل شخص</option>
+                </select>
+
+                <input type="number" id="marginInput" class="control-element" value="0" placeholder="الهامش (مم)" oninput="renderPaper()">
+                <input type="number" id="gapInput" class="control-element" value="1" placeholder="المسافة (مم)" oninput="renderPaper()">
+
+                <!-- أزرار الإضافة والمسح -->
+                <label for="imageInput" class="control-element btn-add">إضافة صورة ➕</label>
+                <input type="file" id="imageInput" accept="image/*" onchange="onImageSelect(event)">
+                
+                <button class="control-element btn-clear" onclick="clearImages()">مسح الصور 🗑️</button>
+
+                <button class="control-element" onclick="downloadJPG()">حفظ JPG</button>
+                <button class="control-element" onclick="downloadPDF()">حفظ PDF</button>
+
+                <button class="control-element btn-print" onclick="printDirectly()">🖨️ طباعة مباشرة</button>
+            </div>
+            <div class="programmer-info">برمجة أ. عباس محمد الزماط</div>
+        </div>
+
+        <div class="dark-section">
+            <canvas id="preview-canvas"></canvas>
+            <div id="info-text" style="color: #8c90a3; font-size: 12px; margin-top: 10px;"></div>
+        </div>
+    </div>
+
+    <!-- إطار وهمي لعملية الطباعة -->
+    <iframe id="print-iframe" style="display: none;"></iframe>
+
+    <script>
+        const paperDimensions = { '10x15': { w: 100, h: 150 }, 'A4': { w: 210, h: 297 }, 'A5': { w: 148, h: 210 }, 'A6': { w: 105, h: 148 } };
+        const photoW = Math.round((30 * 300) / 25.4);
+        const photoH = Math.round((40 * 300) / 25.4);
+
+        let fullSizeCanvas = document.createElement('canvas');
+        let uploadedImages = []; // مصفوفة لحفظ أكثر من صورة
+
+        function onImageSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => { 
+                    uploadedImages.push(img); // إضافة الصورة الجديدة للقائمة
+                    renderPaper(); 
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            
+            event.target.value = ''; // تصفير حقل الإدخال للسماح برفع صور متتالية
+        }
+
+        function clearImages() {
+            uploadedImages = [];
+            const preview = document.getElementById('preview-canvas');
+            preview.style.display = 'none';
+            document.getElementById('info-text').innerText = 'تم مسح الصور. يرجى إضافة صور جديدة.';
+            const ctx = fullSizeCanvas.getContext('2d');
+            ctx.clearRect(0, 0, fullSizeCanvas.width, fullSizeCanvas.height);
+        }
+
+        function renderPaper() {
+            if (uploadedImages.length === 0) return;
+
+            const margin = mmToPx(parseFloat(document.getElementById('marginInput').value) || 0);
+            const gap = mmToPx(parseFloat(document.getElementById('gapInput').value) || 0);
+            const currentPaper = document.getElementById('paperSize').value;
+            const requestedCountPerPerson = parseInt(document.getElementById('photoCount').value);
+            
+            const paperW = mmToPx(paperDimensions[currentPaper].w);
+            const paperH = mmToPx(paperDimensions[currentPaper].h);
+
+            fullSizeCanvas.width = paperW;
+            fullSizeCanvas.height = paperH;
+            const ctx = fullSizeCanvas.getContext('2d');
+            ctx.fillStyle = '#ffffff'; 
+            ctx.fillRect(0, 0, paperW, paperH);
+
+            let currentX = margin;
+            let currentY = margin;
+            let totalRendered = 0;
+
+            // المرور على كل الصور المرفوعة
+            for (let i = 0; i < uploadedImages.length; i++) {
+                const currentImg = uploadedImages[i];
+
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = photoW; 
+                tempCanvas.height = photoH;
+                const tCtx = tempCanvas.getContext('2d');
+                tCtx.fillStyle = '#ffffff'; 
+                tCtx.fillRect(0, 0, photoW, photoH);
+                
+                const imgAspect = currentImg.width / currentImg.height;
+                const targetAspect = photoW / photoH;
+                let drawW = currentImg.width, drawH = currentImg.height, offsetX = 0, offsetY = 0;
+
+                if (imgAspect > targetAspect) {
+                    drawW = currentImg.height * targetAspect;
+                    offsetX = (currentImg.width - drawW) / 2;
+                } else {
+                    drawH = currentImg.width / targetAspect;
+                    offsetY = (currentImg.height - drawH) / 2;
+                }
+
+                tCtx.drawImage(currentImg, offsetX, offsetY, drawW, drawH, 0, 0, photoW, photoH);
+
+                let personPhotoCount = 0;
+                
+                // طباعة العدد المطلوب لكل شخص طالما توجد مساحة
+                while (personPhotoCount < requestedCountPerPerson) {
+                    // الانتقال للسطر التالي إذا انتهت المساحة العرضية
+                    if (currentX + photoW > paperW - margin + 1) {
+                        currentX = margin;
+                        currentY += photoH + gap;
+                    }
+
+                    // التوقف إذا امتلأت الورقة عمودياً
+                    if (currentY + photoH > paperH - margin + 1) {
+                        break; 
+                    }
+
+                    ctx.drawImage(tempCanvas, currentX, currentY);
+                    ctx.strokeStyle = '#ccc'; 
+                    ctx.strokeRect(currentX, currentY, photoW, photoH);
+                    
+                    currentX += photoW + gap;
+                    personPhotoCount++;
+                    totalRendered++;
+                }
+
+                // إذا امتلأت الورقة تماماً نوقف الحلقة للصور القادمة أيضاً
+                if (currentY + photoH > paperH - margin + 1) {
+                    break;
+                }
+            }
+
+            const preview = document.getElementById('preview-canvas');
+            preview.style.display = 'block';
+            preview.getContext('2d').drawImage(fullSizeCanvas, 0, 0, preview.width = 300, preview.height = (paperH/paperW)*300);
+            document.getElementById('info-text').innerText = `تم توليد ${totalRendered} صورة بإجمالي (${uploadedImages.length}) أشخاص`;
+        }
+
+        function mmToPx(mm) { return Math.round((mm * 300) / 25.4); }
+        
+        function downloadJPG() { 
+            if(uploadedImages.length === 0) { alert('الرجاء إضافة صورة واحدة على الأقل'); return; }
+            const link = document.createElement('a'); 
+            link.download = 'ID_Photos.jpg'; 
+            link.href = fullSizeCanvas.toDataURL(); 
+            link.click(); 
+        }
+        
+        function downloadPDF() { 
+            if(uploadedImages.length === 0) { alert('الرجاء إضافة صورة واحدة على الأقل'); return; }
+            const currentPaper = document.getElementById('paperSize').value;
+            let pdfFormat = currentPaper.toLowerCase();
+            if (currentPaper === '10x15') pdfFormat = [100, 150];
+            const doc = new jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: pdfFormat }); 
+            doc.addImage(fullSizeCanvas.toDataURL(), 'JPEG', 0, 0, paperDimensions[currentPaper].w, paperDimensions[currentPaper].h); 
+            doc.save('ID_Photos.pdf'); 
+        }
+
+        function printDirectly() {
+            if (uploadedImages.length === 0) {
+                alert('الرجاء إضافة صورة واحدة على الأقل');
+                return;
+            }
+            
+            const dataUrl = fullSizeCanvas.toDataURL('image/jpeg', 1.0);
+            const iframe = document.getElementById('print-iframe');
+            
+            const currentPaper = document.getElementById('paperSize').value;
+            const is10x15 = currentPaper === '10x15';
+            const pageSizeCss = is10x15 ? '100mm 150mm' : currentPaper;
+            
+            iframe.onload = function() {
+                setTimeout(() => {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                }, 200); 
+            };
+            
+            iframe.srcdoc = `
+                <html>
+                    <head>
+                        <title>طباعة الصور</title>
+                        <style>
+                            @page { 
+                                size: ${pageSizeCss}; 
+                                margin: 0; 
+                            }
+                            body, html { 
+                                margin: 0; 
+                                padding: 0; 
+                                width: 100%; 
+                                height: 100%;
+                            }
+                            img { 
+                                width: 100%; 
+                                height: 100%; 
+                                object-fit: contain; 
+                                display: block; 
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <img src="${dataUrl}" />
+                    </body>
+                </html>
+            `;
+        }
+    </script>
+</body>
+</html>
